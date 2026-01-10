@@ -1,38 +1,40 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { db } from "./db";
+import {
+  scans,
+  type Scan,
+  type InsertScan,
+} from "@shared/schema";
+import { eq } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getScans(): Promise<Scan[]>;
+  getScan(id: number): Promise<Scan | undefined>;
+  createScan(scan: InsertScan & { replicateId?: string; status?: string; modelUrl?: string; imageUrl: string }): Promise<Scan>;
+  updateScan(id: number, updates: Partial<Scan>): Promise<Scan>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getScans(): Promise<Scan[]> {
+    return await db.select().from(scans).orderBy(scans.createdAt);
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getScan(id: number): Promise<Scan | undefined> {
+    const [scan] = await db.select().from(scans).where(eq(scans.id, id));
+    return scan;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async createScan(scan: InsertScan & { replicateId?: string; status?: string; modelUrl?: string; imageUrl: string }): Promise<Scan> {
+    const [newScan] = await db.insert(scans).values(scan).returning();
+    return newScan;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async updateScan(id: number, updates: Partial<Scan>): Promise<Scan> {
+    const [updated] = await db.update(scans)
+      .set(updates)
+      .where(eq(scans.id, id))
+      .returning();
+    return updated;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
