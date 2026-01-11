@@ -13,7 +13,7 @@ export function ModelViewer({ url }: { url: string }) {
     <div className="w-full h-full relative rounded-xl overflow-hidden bg-black/20 border border-white/5 shadow-inner">
       <Canvas shadows dpr={[1, 2]} camera={{ fov: 50, position: [0, 0, 4] }}>
         <Suspense fallback={null}>
-          <Stage environment="city" intensity={0.6} contactShadow={false}>
+          <Stage environment="city" intensity={0.6} adjustCamera={false}>
             <Center>
               <Model url={url} />
             </Center>

@@ -80,9 +80,9 @@ export async function registerRoutes(
     res.json(scan);
   });
 
-  app.post(api.scans.create.path, upload.array('image', 4), async (req, res) => {
+  app.post(api.scans.create.path, upload.array('image', 4), async (req: any, res) => {
     try {
-      const files = req.files as Express.Multer.File[];
+      const files = req.files as any[];
       if (!files || files.length === 0) {
         return res.status(400).json({ message: "No images uploaded" });
       }
