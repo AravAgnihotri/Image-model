@@ -2,17 +2,14 @@ import type { Express } from "express";
 import type { Server } from "http";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
-import { z } from "zod";
-import Replicate from "replicate";
 import multer from "multer";
-import path from "path";
 import fs from "fs";
 import express from "express";
+import axios from "axios";
+import FormData from "form-data";
 
-// Setup multer for file uploads
 const upload = multer({ dest: "uploads/" });
 
-// Ensure uploads directory exists
 if (!fs.existsSync("uploads")) {
   fs.mkdirSync("uploads");
 }
@@ -21,8 +18,13 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // Serve uploaded files statically
   app.use("/uploads", express.static("uploads"));
+
+  const getMeshcapadeConfig = () => {
+    const baseUrl = process.env.MESHCAPADE_BASE_URL || "https://api.meshcapade.com/v1";
+    const apiKey = process.env.MESHCAPADE_API_KEY;
+    return { baseUrl, apiKey };
+  };
 
   app.get(api.scans.list.path, async (req, res) => {
     const scans = await storage.getScans();
@@ -37,110 +39,89 @@ export async function registerRoutes(
       return res.status(404).json({ message: 'Scan not found' });
     }
 
-    // Check status if it's processing
-    if (scan.replicateId && (scan.status === 'starting' || scan.status === 'processing')) {
+    const { baseUrl, apiKey } = getMeshcapadeConfig();
+
+    if (scan.avatarId && (scan.status === 'starting' || scan.status === 'processing' || scan.status === 'created')) {
       try {
-        if (!process.env.REPLICATE_API_TOKEN) {
-             console.error("REPLICATE_API_TOKEN is missing");
-        } else {
-             const replicate = new Replicate({
-                auth: process.env.REPLICATE_API_TOKEN,
-             });
-             const prediction = await replicate.predictions.get(scan.replicateId);
-             
-             // Update status
-             if (prediction.status !== scan.status) {
-                const updates: any = { status: prediction.status };
-                if (prediction.output) {
-                  // The output structure depends on the specific model.
-                  // Usually it's a URL or an object. 
-                  // For many 3D models it might be a .glb/.obj file URL.
-                  // We'll assume the output is the URL or contains it.
-                  // Adjust based on the specific model used.
-                  updates.modelUrl = typeof prediction.output === 'string' ? prediction.output : prediction.output?.model || prediction.output?.[0];
-                }
-                if (prediction.error) {
-                    updates.error = prediction.error;
-                }
-                scan = await storage.updateScan(id, updates);
-             }
+        if (apiKey) {
+          const response = await axios.get(`${baseUrl}/avatars/${scan.avatarId}`, {
+            headers: {
+              'Authorization': `Bearer ${apiKey}`,
+              'Accept': 'application/vnd.api+json'
+            }
+          });
+
+          const avatarData = response.data.data;
+          const remoteStatus = avatarData.attributes.status;
+
+          if (remoteStatus !== scan.status) {
+            const updates: any = { status: remoteStatus };
+            if (remoteStatus === 'completed') {
+               // Meshcapade usually provides mesh download URLs
+               // We might need to call /mesh endpoint specifically depending on their version
+               // For now we assume it's in the response or we poll mesh separately
+               try {
+                 const meshRes = await axios.get(`${baseUrl}/avatars/${scan.avatarId}/mesh`, {
+                   headers: { 'Authorization': `Bearer ${apiKey}` }
+                 });
+                 updates.modelUrl = meshRes.data.url || meshRes.data.data?.attributes?.url;
+               } catch (e) {
+                 console.error("Error fetching mesh URL:", e);
+               }
+            }
+            scan = await storage.updateScan(id, updates);
+          }
         }
       } catch (err) {
-        console.error("Error checking Replicate status:", err);
+        console.error("Error checking Meshcapade status:", err);
       }
     }
 
     res.json(scan);
   });
 
-  app.post(api.scans.create.path, upload.single('image'), async (req, res) => {
+  app.post(api.scans.create.path, upload.array('image', 4), async (req, res) => {
     try {
-      if (!req.file) {
-        return res.status(400).json({ message: "No image uploaded" });
+      const files = req.files as Express.Multer.File[];
+      if (!files || files.length === 0) {
+        return res.status(400).json({ message: "No images uploaded" });
       }
 
-      // We need to construct the full URL for the uploaded image so Replicate can access it?
-      // Replicate SDK handles file streams, so we can pass the file directly.
-      // However, for the DB we want to store the local URL (or relative path).
-      const imageUrl = `/uploads/${req.file.filename}`;
+      const imageUrl = `/uploads/${files[0].filename}`;
+      const { baseUrl, apiKey } = getMeshcapadeConfig();
       
-      let replicateId = undefined;
-      let status = "pending_api_key";
-      
-      if (process.env.REPLICATE_API_TOKEN) {
-          try {
-            const replicate = new Replicate({
-                auth: process.env.REPLICATE_API_TOKEN,
-            });
+      let avatarId = null;
+      let status = "starting";
 
-            // Read the file buffer
-            const fileBuffer = fs.readFileSync(req.file.path);
-            
-            // "shunsuke-ai/human-3d-model" or similar.
-            // Using a generic known model for image-to-3d human. 
-            // "pollinations/modnet" is background removal...
-            // "vaibhavs10/fast-furious-3d" ? 
-            // A popular one is "shunsuke-ai/human-3d-model" but let's check widely used ones.
-            // "facebookresearch/pifuhd" is popular for human digitization.
-            // "zju3dv/one-2-3-45" is also good. 
-            // Let's use "facebookresearch/pifuhd" as a placeholder or "alaradirik/tamm" (Transferable Articulated Multi-Modal).
-            // Actually, "vaibhavs10/fast-furious-3d" or "camenduru/pifuhd" might be safer.
-            // Let's go with "facebookresearch/pifuhd:162482088f00192e624c8872d80d2870425785022878c751c34a2e8c20847990" (example version)
-            // Or better, let's look for "image-to-3d" in general.
-            // User asked for "SMPL body-fitting API".
-            // "yuliangxiu/icon" is good for clothed humans.
-            // "sczhou/codeformer" is restoration.
-            // Let's use "pifuhd" which is well known for this.
-            // Version: 162482088f00192e624c8872d80d2870425785022878c751c34a2e8c20847990
-            
-            // To be safe and generic, we'll try to use a specific model version for PIFuHD.
-            const model = "facebookresearch/pifuhd:162482088f00192e624c8872d80d2870425785022878c751c34a2e8c20847990";
-            
-            // Note: Replicate expects the input as a file handle or URL.
-            // The SDK accepts Buffer.
-            const prediction = await replicate.predictions.create({
-                version: "162482088f00192e624c8872d80d2870425785022878c751c34a2e8c20847990",
-                input: {
-                    image: fileBuffer
-                }
-            });
-            
-            replicateId = prediction.id;
-            status = prediction.status;
-          } catch (error) {
-            console.error("Replicate error:", error);
-            status = "failed_start";
-          }
-      } else {
-        console.log("Skipping Replicate call because REPLICATE_API_TOKEN is not set.");
+      if (apiKey) {
+        try {
+          const formData = new FormData();
+          files.forEach((file, index) => {
+            formData.append(`images[${index}]`, fs.createReadStream(file.path), file.originalname);
+          });
+
+          const response = await axios.post(`${baseUrl}/avatars/create/from-images`, formData, {
+            headers: {
+              ...formData.getHeaders(),
+              'Authorization': `Bearer ${apiKey}`,
+              'Accept': 'application/vnd.api+json'
+            }
+          });
+
+          avatarId = response.data.data.id;
+          status = response.data.data.attributes.status;
+        } catch (error: any) {
+          console.error("Meshcapade error:", error.response?.data || error.message);
+          status = "failed";
+        }
       }
 
       const scan = await storage.createScan({
         imageUrl,
-        replicateId,
-        status: status === "pending_api_key" ? "starting" : status, // defaulting to starting if no key for UI testing
+        avatarId,
+        status,
         modelUrl: null
-      });
+      } as any);
 
       res.status(201).json(scan);
     } catch (err) {

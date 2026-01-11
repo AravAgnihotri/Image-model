@@ -1,0 +1,43 @@
+What the Meshcapade API supports right now
+
+Beta status & available creation methods: According to the official Postman documentation, the Meshcapade Me API is a RESTful API currently in beta. At this stage it allows you to create avatars from images and from shape parameters. The documentation notes that support for creating avatars from measurements, 3D scans, 3D models and video is planned for the future.
+
+Avatar creation from scans: The Postman collection includes a “Create Avatar from scans” flow. The overview outlines a three‑step process: (1) Initiate avatar creation to get an empty avatar record, (2) upload the scan associated with that avatar, and (3) start the fitting process to process the scan and generate the avatar. This workflow indicates that only a single 3D scan file (e.g., OBJ) is required per avatar.
+
+Avatar creation from images: The API’s image‑based creation endpoint accepts one or more photos. Meshcapade’s own blog posts and docs (not shown here but available through their API documentation) recommend using up to four photos from different angles (front, side, back, etc.) to improve accuracy. A single image is enough to generate an avatar, but multiple images yield better results.
+
+2. How to use the API properly
+
+Set your environment variables: In Replit, add MESHCAPADE_BASE_URL (e.g., https://staging.meshcapade.com/api or the production URL used in Postman) and MESHCAPADE_API_KEY (your bearer token). These are used by the backend routes.
+
+Authentication: Obtain a valid token via Meshcapade’s auth endpoint; the Postman collection shows an example where a token is requested via a password grant (see the “Authentication” section in Postman).
+
+Creating avatars from images (current route):
+
+Use your /api/avatar/from-images backend route to send a multipart‑form upload containing one to four image files (JPEG/PNG).
+
+The backend should forward these images to the Meshcapade API’s POST /avatars/create/from-images endpoint with the correct headers (Authorization: Bearer … and Accept: application/vnd.api+json).
+
+The API will respond with an avatar ID; store this ID on the client and use it to poll /api/avatar/:id to check status.
+
+Creating avatars from scans (experimental):
+
+Follow the Postman collection steps: call the “Initiate avatar from scans creation” endpoint to get an empty avatar ID; then upload your scan file (OBJ/PLY) via “Upload scan for avatar creation”; finally call “Start fitting process to scan” to trigger processing.
+
+At present, only one scan is required per avatar, and there’s no API support for combining multiple scans yet.
+
+Polling for completion: After creating an avatar (from images or scans), poll the status endpoint (GET /api/avatar/:id). The avatar status will progress through states (e.g., created, processing, completed). Once it reaches completed, you can fetch the mesh via GET /api/avatar/:id/mesh.
+
+3. Why your current page is stuck
+
+On your Replit page, the status indicator shows the upload succeeded but the AI mesh generation hasn’t completed. This usually happens if:
+
+The backend request did not include all required images (or used an incorrect endpoint).
+
+The environment variables (API key or base URL) are missing/incorrect.
+
+The account doesn’t have access to multi‑image upload (if you attempt to upload more than one image without enabling the feature).
+
+Make sure you’ve set the correct MESHCAPADE_BASE_URL and MESHCAPADE_API_KEY in your Replit Secrets, confirm you’re calling the right Meshcapade endpoint (/avatars/create/from-images for images; the scans endpoints if using scans), and verify that you’re uploading 1–4 images or a single scan as appropriate. Once these are in place, the API should return an avatar ID that you can poll until the mesh is ready.
+
+If you continue to experience issues, checking the logs of your Replit backend for any error messages will help pinpoint whether there are authentication or endpoint issues.

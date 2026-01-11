@@ -4,7 +4,8 @@ import { z } from "zod";
 
 export const scans = pgTable("scans", {
   id: serial("id").primaryKey(),
-  replicateId: text("replicate_id"),
+  replicateId: text("replicate_id"), // Kept for backward compatibility or future use
+  avatarId: text("avatar_id"), // Meshcapade Avatar ID
   status: text("status").notNull().default("starting"), // starting, processing, succeeded, failed, canceled
   imageUrl: text("image_url").notNull(),
   modelUrl: text("model_url"), // The resulting 3D model URL
