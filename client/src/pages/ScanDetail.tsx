@@ -1,7 +1,7 @@
 import { useScan } from "@/hooks/use-scans";
 import { useRoute } from "wouter";
 import { ModelViewer, ModelLoader } from "@/components/ModelViewer";
-import { Loader2, Download, AlertCircle, ArrowLeft, Share2, Clock, CheckCircle2 } from "lucide-react";
+import { Loader2, Download, AlertCircle, ArrowLeft, Share2, Clock, CheckCircle2, Box } from "lucide-react";
 import { Link } from "wouter";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
